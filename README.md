@@ -5,7 +5,6 @@ ECMAScript module that can "feel the beat" by measuring length of notes received
 - `createTapTracker(options)` returns an object with three methods:
     - `tap(timeMs)` takes a timestamp in milliseconds. Each accepted tap returns a frozen `TapReading` instance:
     - `bpm` and `periodMs`: the tempo from the moving average.
-    - `averageBpm`: the tempo over the whole count.
 - `jitter`: the coefficient of variation of the recent intervals.
 - `gridOriginMs` and `beatNumber`: the phase-averaged beat position; `beatNumber` is 0-based.
 - `seq`: this tap’s beat number.

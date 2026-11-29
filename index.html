@@ -48,20 +48,18 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
 }
 .unit{font-family:"Big Shoulders Display",Impact,sans-serif;font-weight:500;font-size:1.5rem;color:var(--ink-soft);margin:.4rem 0 0}
 
-/* tempo scale, fixed 40–280 BPM: marker = current moving average, line = average of the whole count */
+/* tempo scale, fixed 60–240 BPM: marker = current moving average, line = average of the whole count */
 .scale{width:100%;margin-top:1.5rem;--jit:var(--ink-soft)}
 .scale[data-jitter="steady"]{--jit:var(--green)}
 .scale[data-jitter="loose"]{--jit:var(--amber)}
 .scale[data-jitter="unsteady"]{--jit:var(--red)}
 .track{position:relative;height:1.6rem}
 .track::before{content:"";position:absolute;left:0;right:0;top:50%;height:.4rem;margin-top:-.2rem;border-radius:.2rem;background:var(--track)}
-.center{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink-soft)}
 .band{position:absolute;top:50%;height:.9rem;margin-top:-.45rem;border-radius:.45rem;background:var(--jit);opacity:.35}
 .marker{position:absolute;left:50%;top:50%;width:1.15rem;height:1.15rem;margin:-.575rem 0 0 -.575rem;border-radius:50%;background:var(--jit);box-shadow:0 0 0 3px var(--panel)}
 .marker,.band{transition:left .15s ease-out,width .15s ease-out}
 @media (prefers-reduced-motion: reduce){.marker,.band{transition:none}}
 .scale-labels{position:relative;display:flex;justify-content:space-between;font-size:.8rem;color:var(--ink-soft);font-variant-numeric:tabular-nums;margin-top:.2rem}
-#sAvg{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap;color:var(--ink)}
 .jitter{display:flex;align-items:center;justify-content:center;gap:.5rem;margin:.55rem 0 0;font-size:.9rem;font-weight:500;font-variant-numeric:tabular-nums}
 .jitter .dot{width:.7rem;height:.7rem;border-radius:50%;background:var(--jit);flex:none}
 
@@ -92,10 +90,9 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
   <div class="scale" id="scale" data-jitter="none">
     <div class="track" id="track" role="img" aria-label="Tempo scale, waiting for taps">
       <div class="band" id="band" style="display:none"></div>
-      <div class="center" id="center" style="display:none"></div>
       <div class="marker" id="marker" style="display:none"></div>
     </div>
-    <div class="scale-labels" aria-hidden="true"><span>40</span><span id="sAvg" style="left:50%"></span><span>280</span></div>
+    <div class="scale-labels" aria-hidden="true"><span>60</span><span>240</span></div>
     <p class="jitter"><span class="dot"></span><span id="jText">Jitter: needs three taps</span></p>
   </div>
 
@@ -269,8 +266,7 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
     stop();
     bpmEl.textContent = "—";
     scaleEl.dataset.jitter = "none";
-    markerEl.style.display = bandEl.style.display = $("center").style.display = "none";
-    $("sAvg").textContent = "";
+    markerEl.style.display = bandEl.style.display = "none";
     $("jText").textContent = "Jitter: needs three taps";
     trackEl.setAttribute("aria-label", "Tempo scale, waiting for taps");
     say("Reset after a 2-second pause. Tap to start again");
@@ -284,7 +280,7 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
 
     if (r.periodMs !== null) {
       follow(r.periodMs / 1000, r.gridOriginMs, r.beatNumber);
-      updateScale(r.bpm, r.averageBpm, r.jitter);
+      updateScale(r.bpm, r.jitter);
       say(`Following you, averaging ${r.intervals} interval${r.intervals === 1 ? "" : "s"}`);
     } else {
       say("Keep tapping");
@@ -298,21 +294,18 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
   }
 
   /* ---------- Tempo scale and jitter ---------- */
-  const SCALE_MIN = 40, SCALE_MAX = 280;        // fixed tempo scale, BPM
+  const SCALE_MIN = 60, SCALE_MAX = 240;        // fixed tempo scale, BPM
   const JITTER_BANDS = { steady: 0.05, loose: 0.10 }; // 0–5 % steady, 5–10 % loose, over 10 % unsteady
   const scaleEl = $("scale"), trackEl = $("track"), markerEl = $("marker"), bandEl = $("band");
   
   /** Fraction 0–1 along a fixed tempo scale, clamped at the ends. */
-  function scalePosition(bpm, min = 40, max = 280) {
+  function scalePosition(bpm, min = 60, max = 240) {
     return Math.max(0, Math.min(1, (bpm - min) / (max - min)));
   }
 
-  function updateScale(cur, avg, cv) {
+  function updateScale(cur, cv) {
     const pos = v => scalePosition(v, SCALE_MIN, SCALE_MAX) * 100;
     const measured = cv != null;
-    const centerEl = $("center");
-    centerEl.style.display = "";
-    centerEl.style.left = pos(avg) + "%";
     markerEl.style.display = "";
     markerEl.style.left = pos(cur) + "%";
     const level = jitterLevel(cv, JITTER_BANDS);
@@ -324,12 +317,9 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
       bandEl.style.left = a + "%";
       bandEl.style.width = (b - a) + "%";
     }
-    const sAvg = $("sAvg");
-    sAvg.textContent = `average ${avg.toFixed(1)}`;
-    sAvg.style.left = Math.max(16, Math.min(84, pos(avg))) + "%";  // keep the label clear of the end labels
     $("jText").textContent = measured ? `Jitter ±${(cv * 100).toFixed(1)} %, ${level}` : "Jitter: needs three taps";
     trackEl.setAttribute("aria-label",
-      `Current ${cur.toFixed(1)} BPM against an average of ${avg.toFixed(1)}` + (measured ? `, jitter ${level}` : ""));
+      `Current ${cur.toFixed(1)} BPM` + (measured ? `, jitter ${level}` : ""));
   }
 
   /* ---------- Pilot lights ---------- */

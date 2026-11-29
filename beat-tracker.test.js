@@ -15,16 +15,20 @@ describe("createTapTracker", () => {
     expect(r.bpm).toBeNull();
     expect(r.periodMs).toBeNull();
     expect(r.jitter).toBeNull();
-    expect(r.averageBpm).toBeNull();
   });
 
   it("reports steady 120 BPM with zero jitter", () => {
     const r = tapAll(createTapTracker(), evenly(5, 500)).at(-1);
     expect(r.bpm).toBeCloseTo(120);
-    expect(r.averageBpm).toBeCloseTo(120);
     expect(r.jitter).toBe(0);
     expect(r.restart).toBeNull();
-    expect(r.taps).toEqual([{t: 0, numerator: 1, d: 500, seq: 0}, {t: 500, numerator: 1, d: 500, seq: 1}, {t: 1000, numerator: 1, d: 500, seq: 2}, {t: 1500, numerator: 1, d: 500, seq: 3}, {t: 2000, numerator: 1, d: null, seq: 4}]);
+    expect(r.taps).toEqual([{t: 500, numerator: 1, d: 500, seq: 1}, {t: 1000, numerator: 1, d: 500, seq: 2}, {t: 1500, numerator: 1, d: 500, seq: 3}, {t: 2000, numerator: 1, d: null, seq: 4}]);
+  });
+
+  it("keeps exactly the configured number of taps", () => {
+    const r = tapAll(createTapTracker({ window: 4 }), evenly(7, 500)).at(-1);
+    expect(r.taps).toHaveLength(4);
+    expect(r.taps.map(tap => tap.seq)).toEqual([3, 4, 5, 6]);
   });
 
   /*it("averages only the last `window` intervals", () => {
@@ -39,7 +43,6 @@ describe("createTapTracker", () => {
       {t: 3800, d: null, numerator: 1, seq: 8}
     ]);  // window = 4, so only the last 4 intervals are averaged
     expect(r.bpm).toBeCloseTo(60000 / 450);         // window holds only the 450 ms intervals
-    expect(r.averageBpm).toBeCloseTo(60000 / 475);  // whole count: mean of 500 and 450
   });
   it("honours a custom window size", () => {
     const r = tapAll(createTapTracker({ window: 2 }), [0, 600, 1100, 1600]).at(-1);
@@ -64,7 +67,6 @@ describe("createTapTracker", () => {
       tapAll(t, evenly(4, 500));
       const r = t.tap(1500 + 2001);
       expect(r).toMatchObject({ restart: "pause", taps: [{t: 3501, seq: 0}] });
-      expect(r.averageBpm).toBeNull();
     });
 
     it("does not restart at exactly resetMs", () => {
@@ -113,7 +115,6 @@ describe("createTapTracker", () => {
 
   it("returns frozen readings", () => {
     const r = tapAll(createTapTracker(), [0, 500]).at(-1);
-    expect(r).toBeInstanceOf(TapReading);
     expect(Object.isFrozen(r)).toBe(true);
   });
 

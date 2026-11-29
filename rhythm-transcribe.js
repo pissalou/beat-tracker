@@ -99,7 +99,9 @@ function transcribe(tapsMs, {
 
   return {
     bpm: best.bpm,
-    durations: best.counts.map((c) => `${c}/${best.subdiv}`), // in beats
+    // Fraction of a 4/4 measure (a whole note), reduced: 1/4 = quarter note.
+    // A beat is a quarter note, so a 4/4 measure holds 4 * subdiv grid units.
+    durations: best.counts.map((c) => toMeasureFraction(c, 4 * best.subdiv)),
     subdivision: best.subdiv,
     errorGridUnits: +best.error.toFixed(3),
     // 1.0 = perfect fit (cost 0); falls toward 0 as the cost grows.
@@ -110,6 +112,13 @@ function transcribe(tapsMs, {
     onBeat: indicesWhere((pos) => Number.isInteger(pos)), // tap indices on any beat
     downbeats: indicesWhere((pos) => pos % beatsPerBar === 0), // tap indices on beat 1 of a bar
   };
+}
+
+/** Reduced fraction string, e.g. (6, 16) -> "3/8". */
+function toMeasureFraction(num, den) {
+  const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
+  const g = gcd(num, den);
+  return `${num / g}/${den / g}`;
 }
 
 /**
