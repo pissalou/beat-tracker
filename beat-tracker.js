@@ -69,7 +69,7 @@ export function createTapTracker(options = {}) {
       if (seq >= 2) {
         transcription = transcribe([...taps.map(tap => tap.t), timeMs]);
         denominator = transcription.subdivision;
-        console.log(`transcribed to ${transcription.durations}@${transcription.bpm} BPM`);
+        console.log(`${[...taps.map(tap => tap.t), timeMs].map(t => `${Math.round(1000 * (t - taps[0].t)) / 1000}`).join(', ')} transcribed to ${transcription.durations} @ ${transcription.bpm} BPM`);
       }
     }
 
