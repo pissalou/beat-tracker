@@ -65,6 +65,8 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
 
 .pilots{display:flex;gap:.75rem;margin:1.75rem 0 2.25rem;justify-content:center;flex-wrap:wrap}
 .pilot{width:1.35rem;height:1.35rem;border-radius:50%;background:var(--track);box-shadow:inset 0 0 0 2px var(--panel-2)}
+.tap-chart{width:100%;height:10rem;margin:1.75rem 0 2.25rem}
+.tap-chart canvas{width:100%;height:100%}
 
 .tap{
   width:min(13rem,62vw);aspect-ratio:1;border-radius:50%;
@@ -96,7 +98,7 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
     <p class="jitter"><span class="dot"></span><span id="jText">Jitter: needs three taps</span></p>
   </div>
 
-  <div class="pilots" id="pilots" aria-hidden="true"></div>
+  <div class="tap-chart"><canvas id="tapChart" role="img" aria-label="Tap timing graph with period beat grid"></canvas></div>
 
   <button class="tap" id="tap" aria-keyshortcuts="Space t Escape" aria-describedby="hint">
     Tap<small>Space or T</small>
@@ -106,6 +108,7 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
   <p class="hint" id="hint">Clicks start after two taps and follow your tapping. Pausing for 2 seconds resets everything. Hold the button or press Esc to stop sooner. Keys 1–7 set beats per bar.</p>
 </main>
 
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script type="module">
   import { createTapTracker, jitterLevel, beatInBar } from "./beat-tracker.js";
 
@@ -123,15 +126,59 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
   // anchorCtx + (q - beatNumber) * period. Taps move the grid; the scheduler reads it.
   let period = 0.5, anchorCtx = 0, beatNumber = 0, nextSeq = 0;
   const scheduled = [];        // {src, time} for clicks handed to the audio thread
-  const visualQueue = [];      // {seq, time} for the pilot lights
-  let shown = null, rafId = 0;
+  const tapHistory = [];
+  let chartTimeOrigin = null, gridOriginMs = null, periodMs = null;
   const tracker = createTapTracker({ window: TAP_WINDOW, resetMs: TAP_RESET_MS });
   let flashTimer = 0, idleTimer = 0, holdTimer = 0;
 
   const $ = id => document.getElementById(id);
-  const bpmEl = $("bpm"), statusEl = $("status"), tapBtn = $("tap"), pilotsEl = $("pilots");
+  const bpmEl = $("bpm"), statusEl = $("status"), tapBtn = $("tap");
   const mod = beatInBar;
   const say = text => { statusEl.textContent = text; };
+
+  const tapChart = new Chart($("tapChart"), {
+    type: "scatter",
+    data: { datasets: [{ data: [], pointRadius: 5, pointHoverRadius: 6, backgroundColor: "#9C7A44" }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: item => `Tap at beat ${item.parsed.x.toFixed(2)}` } },
+        beatGrid: { periodMs: null, originMs: null }
+      },
+      scales: {
+        x: { type: "linear", min: 0, grid: { display: true }, title: { display: true, text: "Beats" },
+          ticks: { callback: value => Number(value).toFixed(1) } },
+        y: { display: false, min: -1, max: 1 }
+      }
+    },
+    plugins: [{
+      id: "beatGrid", /* TODO: remove unused code eventually */
+      afterDraw(chart) {
+        /*const { periodMs: step, originMs } = chart.options.plugins.beatGrid;
+        if (!(step > 0) || originMs == null || chartTimeOrigin == null) return;
+        const x = chart.scales.x, area = chart.chartArea;
+        const origin = originMs - chartTimeOrigin;
+        const first = Math.ceil((x.min - origin) / step);
+        chart.ctx.save();
+        chart.ctx.strokeStyle = "transparent"; //"rgba(74, 91, 82, 0.35)";
+        chart.ctx.lineWidth = 1;
+        for (let t = origin + first * step; t <= x.max; t += step) {
+          const px = x.getPixelForValue(t);
+          chart.ctx.beginPath(); chart.ctx.moveTo(px, area.top); chart.ctx.lineTo(px, area.bottom); chart.ctx.stroke();
+        }
+        chart.ctx.restore();*/
+      }
+    }]
+  });
+
+  function refreshTapChart() {
+    const beatMs = periodMs || 1;
+    tapChart.data.datasets[0].data = tapHistory.map(ms => ({ x: (ms - chartTimeOrigin) / beatMs, y: 0 }));
+    tapChart.options.plugins.beatGrid.periodMs = periodMs ? 1 : null;
+    tapChart.options.plugins.beatGrid.originMs = gridOriginMs == null ? null : (gridOriginMs - chartTimeOrigin) / beatMs;
+    tapChart.update("none");
+  }
 
   /* ---------- Audio ---------- */
   function makeClick(freq) {
@@ -211,7 +258,6 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
     const item = { src, time };
     scheduled.push(item);
     src.onended = () => { const i = scheduled.indexOf(item); if (i >= 0) scheduled.splice(i, 1); };
-    visualQueue.push({ seq, time });
   }
 
   // The grid moved: drop clicks queued against the old grid, then refill from the new one.
@@ -223,7 +269,6 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
       if (n.time > cut) { n.src.onended = null; try { n.src.stop(); } catch (_) {} scheduled.splice(i, 1); }
       else lastKept = Math.max(lastKept, n.time);
     }
-    for (let i = visualQueue.length - 1; i >= 0; i--) if (visualQueue[i].time > cut) visualQueue.splice(i, 1);
     // Never put a new click closer than half a beat to one that has already gone out.
     const earliest = Math.max(cut, lastKept + period * 0.5);
     nextSeq = Math.ceil((earliest - anchorCtx) / period - 1e-9) + beatNumber;
@@ -240,9 +285,7 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
       bpmEl.textContent = Math.round(60 / period);  // display only; the grid keeps the exact period
       if (!running) {
         running = true;
-        shown = null;
         ticker.start(TICK_MS);
-        if (!rafId) rafId = requestAnimationFrame(draw);
       }
       resync();
     };
@@ -257,7 +300,6 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
     ticker.stop();
     for (const n of scheduled) { n.src.onended = null; try { n.src.stop(); } catch (_) {} }
     scheduled.length = 0;
-    visualQueue.length = 0;
     say("Stopped. Tap to start again");
   }
 
@@ -269,6 +311,9 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
     markerEl.style.display = bandEl.style.display = "none";
     $("jText").textContent = "Jitter: needs three taps";
     trackEl.setAttribute("aria-label", "Tempo scale, waiting for taps");
+    tapHistory.length = 0;
+    chartTimeOrigin = gridOriginMs = periodMs = null;
+    //refreshTapChart();
     say("Reset after a 2-second pause. Tap to start again");
   }
 
@@ -278,13 +323,20 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
     const r = tracker.tap(stamp);
     if (r.ignored) return;                        // bounce or double trigger
 
+    if (chartTimeOrigin === null) chartTimeOrigin = stamp;
+    tapHistory.push(stamp);
+    if (tapHistory.length > 24) tapHistory.shift();
+
     if (r.periodMs !== null) {
+      periodMs = r.periodMs;
+      gridOriginMs = r.gridOriginMs;
       follow(r.periodMs / 1000, r.gridOriginMs, r.beatNumber);
       updateScale(r.bpm, r.jitter);
       say(`Following you, averaging ${r.intervals} interval${r.intervals === 1 ? "" : "s"}`);
     } else {
       say("Keep tapping");
     }
+    refreshTapChart();
 
     tapBtn.classList.add("hit");
     clearTimeout(flashTimer);
@@ -322,30 +374,8 @@ main{width:100%;max-width:26rem;padding:2rem 1.25rem 2.5rem;display:grid;justify
       `Current ${cur.toFixed(1)} BPM` + (measured ? `, jitter ${level}` : ""));
   }
 
-  /* ---------- Pilot lights ---------- */
-  function draw() {
-    let glow = 0;
-    if (ctx) {
-      const now = heardTime();
-      while (visualQueue.length && visualQueue[0].time <= now) shown = visualQueue.shift();
-      if (shown) glow = Math.exp(-(now - shown.time) / Math.min(0.09, period * 0.3));
-    }
-    const lit = shown ? mod(shown.seq, beatsPerBar) : -1;
-    const dots = pilotsEl.children;
-    for (let i = 0; i < dots.length; i++) {
-      const on = i === lit && glow > 0.02;
-      dots[i].style.background = on ? (i === 0 ? "var(--red)" : "var(--amber)") : "";
-      dots[i].style.opacity = on ? 0.45 + 0.55 * glow : "";
-    }
-    if (running || glow > 0.02) rafId = requestAnimationFrame(draw);
-    else { rafId = 0; for (const d of dots) { d.style.background = ""; d.style.opacity = ""; } }
-  }
-
   function setMeter(n) {
     beatsPerBar = n;
-    pilotsEl.replaceChildren(...Array.from({ length: n }, () => {
-      const d = document.createElement("span"); d.className = "pilot"; return d;
-    }));
   }
   setMeter(4);
 
